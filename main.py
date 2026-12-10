@@ -1,3 +1,6 @@
+# Exact shortest-path solver (Python 3.13): Dijkstra grouped by source
+# and then by target; a run stops as soon as every target of its source
+# has settled.
 import os
 from heapq import heappush, heappop
 
@@ -37,6 +40,7 @@ def main():
             else:
                 lst.append(qi)
     ans = [-1] * q
+    # one Dijkstra run per distinct source
     for s, targets in by_src.items():
         same = targets.pop(s, None)
         if same is not None:
