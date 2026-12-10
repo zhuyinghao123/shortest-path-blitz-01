@@ -1,6 +1,3 @@
-# Exact shortest-path solver (Python 3.13): Dijkstra grouped by source
-# and then by target; a run stops as soon as every target of its source
-# has settled.
 import os
 from heapq import heappush, heappop
 
@@ -17,12 +14,15 @@ def main():
     m = a[1]
     q = a[2]
     adj = [[] for _ in range(n)]
+    maxw = 0
     j = 3
     for _ in range(m):
         u = a[j]
         v = a[j + 1]
         w = a[j + 2]
         j += 3
+        if w > maxw:
+            maxw = w
         adj[u].append((v, w))
     # group queries by source, then by target
     by_src = {}
@@ -40,7 +40,26 @@ def main():
             else:
                 lst.append(qi)
     ans = [-1] * q
-    # one Dijkstra run per distinct source
+    if m == 0:
+        # no edges: only s == t queries are reachable
+        for s, targets in by_src.items():
+            hit = targets.get(s)
+            if hit is not None:
+                for qi in hit:
+                    ans[qi] = 0
+        os.makedirs(out, exist_ok=True)
+        oname = name[:-2] + 'out' if name.endswith('.in') else name + '.out'
+        with open(out + oname, 'w') as f:
+            f.write('\n'.join(map(str, ans)) + '\n')
+        return
+    use_dial = maxw <= 2
+    # token-based dist reuse pays only when there are many sources:
+    # it avoids one [INF]*n allocation per source, at the cost of one
+    # extra check per relaxation.
+    many_src = len(by_src) >= 30
+    dist = [0] * n if many_src else None
+    seen = [0] * n if many_src else None
+    tok = 0
     for s, targets in by_src.items():
         same = targets.pop(s, None)
         if same is not None:
@@ -48,28 +67,78 @@ def main():
                 ans[qi] = 0
             if not targets:
                 continue
-        dist = [INF] * n
-        dist[s] = 0
-        heap = [(0, s)]
         rem = len(targets)
-        push = heappush
-        pop = heappop
-        while heap:
-            d, u = pop(heap)
-            if d != dist[u]:
-                continue
-            hit = targets.pop(u, None)
-            if hit is not None:
-                for qi in hit:
-                    ans[qi] = d
-                rem -= 1
+        if many_src:
+            tok += 1
+            seen[s] = tok
+            dist[s] = 0
+        else:
+            dist = [INF] * n
+            dist[s] = 0
+        if use_dial:
+            # Dial's algorithm: integer weights 0..2, circular buckets of 3.
+            bk = [[], [], []]
+            bk[0].append(s)
+            cur = 0
+            while rem > 0:
+                b = bk[cur % 3]
+                while b:
+                    u = b.pop()
+                    if dist[u] != cur:
+                        continue
+                    hit = targets.pop(u, None)
+                    if hit is not None:
+                        for qi in hit:
+                            ans[qi] = cur
+                        rem -= 1
+                        if rem == 0:
+                            break
+                    for v, w in adj[u]:
+                        nd = cur + w
+                        if many_src:
+                            if seen[v] != tok:
+                                seen[v] = tok
+                                dist[v] = nd
+                                bk[nd % 3].append(v)
+                            elif nd < dist[v]:
+                                dist[v] = nd
+                                bk[nd % 3].append(v)
+                        elif nd < dist[v]:
+                            dist[v] = nd
+                            bk[nd % 3].append(v)
                 if rem == 0:
                     break
-            for v, w in adj[u]:
-                nd = d + w
-                if nd < dist[v]:
-                    dist[v] = nd
-                    push(heap, (nd, v))
+                cur += 1
+                if not bk[0] and not bk[1] and not bk[2]:
+                    break
+        else:
+            heap = [(0, s)]
+            push = heappush
+            pop = heappop
+            while heap:
+                d, u = pop(heap)
+                if d != dist[u]:
+                    continue
+                hit = targets.pop(u, None)
+                if hit is not None:
+                    for qi in hit:
+                        ans[qi] = d
+                    rem -= 1
+                    if rem == 0:
+                        break
+                for v, w in adj[u]:
+                    nd = d + w
+                    if many_src:
+                        if seen[v] != tok:
+                            seen[v] = tok
+                            dist[v] = nd
+                            push(heap, (nd, v))
+                        elif nd < dist[v]:
+                            dist[v] = nd
+                            push(heap, (nd, v))
+                    elif nd < dist[v]:
+                        dist[v] = nd
+                        push(heap, (nd, v))
     os.makedirs(out, exist_ok=True)
     oname = name[:-2] + 'out' if name.endswith('.in') else name + '.out'
     with open(out + oname, 'w') as f:
